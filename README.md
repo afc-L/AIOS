@@ -15,7 +15,15 @@ kernel's scheduler queues onto a limited number of LLM "cores".
               └─ Mailboxes        agent-to-agent messages (IPC)
 ```
 
-## Run
+## Open in a browser
+
+Double-click **`aios.html`** (or drag it into a browser window). It runs
+entirely in the page: pick agents, press **Run agents**, and watch the
+scheduler hand model calls to the cores. It uses the offline mock model by
+default; choose **Claude** and paste an API key to use the real model (the key
+stays in that browser tab and is never saved).
+
+## Run from the command line
 
 ```bash
 pip install -e .

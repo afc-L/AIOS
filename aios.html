@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mini-AIOS</title>
+<style>
+:root {
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #16181d; --muted: #646b78; --line: #e2e5ea;
+  --accent: #3b5bdb; --accent-ink: #ffffff; --ok: #2b8a3e; --warn: #c76a00; --err: #c92a2a;
+  --chip: #eef1f6; --code: #f1f3f6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1115; --panel: #171a21; --ink: #e8eaef; --muted: #9aa1ad; --line: #2a2f3a;
+    --accent: #7c95ff; --accent-ink: #0f1115; --ok: #5fcf75; --warn: #f0a44b; --err: #ff6b6b;
+    --chip: #222733; --code: #1d212a;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { padding: 18px 16px 8px; max-width: 1200px; margin: 0 auto; }
+header h1 { margin: 0; font-size: 22px; }
+header p { margin: 4px 0 0; color: var(--muted); }
+main { max-width: 1200px; margin: 0 auto; padding: 8px 16px 40px; display: grid; gap: 14px;
+  grid-template-columns: 360px 1fr; align-items: start; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; min-width: 0; }
+.panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 10px; }
+label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 3px; }
+input, select, textarea { width: 100%; font: inherit; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+textarea { resize: vertical; min-height: 54px; }
+.row { display: flex; gap: 8px; } .row > * { flex: 1; min-width: 0; }
+button { font: inherit; border: 1px solid var(--line); background: var(--chip); color: var(--ink);
+  border-radius: 6px; padding: 6px 12px; cursor: pointer; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+.small { font-size: 12px; color: var(--muted); }
+.agent-edit { border: 1px solid var(--line); border-radius: 8px; padding: 10px; margin-bottom: 10px; }
+.tools { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 6px; }
+.tools label { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: var(--ink); font-size: 12px; }
+.tools input { width: auto; }
+.cores { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.core { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--bg); }
+.core b { display: block; font-size: 12px; color: var(--muted); font-weight: 500; }
+.core .who { font-weight: 600; font-size: 15px; min-height: 22px; }
+.core.busy { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.queue { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 26px; }
+.chip { background: var(--chip); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+.agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.card { border: 1px solid var(--line); border-radius: 8px; padding: 10px; background: var(--bg); min-width: 0; }
+.card h3 { margin: 0; font-size: 15px; display: flex; justify-content: space-between; gap: 6px; }
+.status { font-size: 11px; font-weight: 600; text-transform: uppercase; }
+.s-waiting { color: var(--warn); } .s-thinking { color: var(--accent); } .s-tool { color: var(--accent); }
+.s-done { color: var(--ok); } .s-error { color: var(--err); } .s-idle { color: var(--muted); }
+.steps { list-style: none; padding: 0; margin: 8px 0 0; font-size: 12px; max-height: 180px; overflow: auto; }
+.steps li { padding: 3px 0; border-top: 1px dashed var(--line); word-break: break-word; }
+.answer { margin-top: 8px; padding: 8px; background: var(--code); border-radius: 6px; white-space: pre-wrap;
+  word-break: break-word; font-size: 13px; }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; margin-bottom: 8px; }
+.tabs button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+pre { margin: 0; background: var(--code); border-radius: 6px; padding: 10px; overflow: auto; max-height: 260px;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+.stack { display: grid; gap: 14px; min-width: 0; }
+.err { color: var(--err); font-size: 13px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>mini-AIOS</h1>
+  <p>An operating system for AI agents. Each agent's model calls queue in the scheduler, which runs them on a limited number of cores.</p>
+</header>
+
+<main>
+  <!-- left: setup -->
+  <section class="stack">
+    <div class="panel">
+      <h2>System</h2>
+      <label for="backend">Model</label>
+      <select id="backend">
+        <option value="mock">Mock (offline, free)</option>
+        <option value="claude">Claude (needs API key)</option>
+      </select>
+      <div id="claudeOpts" hidden>
+        <label for="apikey">Anthropic API key (kept in this tab only, never saved)</label>
+        <input id="apikey" type="password" placeholder="sk-ant-..." autocomplete="off">
+        <div class="row">
+          <div><label for="model">Model ID</label><input id="model" value="claude-opus-5-5"></div>
+          <div><label for="effort">Effort</label>
+            <select id="effort"><option>low</option><option selected>medium</option><option>high</option><option>xhigh</option><option>max</option></select></div>
+        </div>
+      </div>
+      <div class="row">
+        <div><label for="policy">Scheduler</label>
+          <select id="policy"><option value="rr">Round robin</option><option value="fifo">First in, first out</option></select></div>
+        <div><label for="cores">Cores</label><input id="cores" type="number" min="1" max="8" value="2"></div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Agents</h2>
+      <div id="agentEditors"></div>
+      <div class="row">
+        <button id="addAgent">+ Add agent</button>
+        <button id="loadDemo">Load demo</button>
+      </div>
+      <div style="margin-top:12px" class="row">
+        <button id="run" class="primary">Run agents</button>
+        <button id="reset">Reset</button>
+      </div>
+      <div id="runErr" class="err"></div>
+    </div>
+  </section>
+
+  <!-- right: live view -->
+  <section class="stack">
+    <div class="panel">
+      <h2>Scheduler</h2>
+      <div class="cores" id="coresView"></div>
+      <div class="queue" id="queueView"><span class="small">Queue empty</span></div>
+      <div class="small" id="schedStats" style="margin-top:6px"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Agents</h2>
+      <div class="agents" id="agentsView"><span class="small">Add agents on the left, then press Run.</span></div>
+    </div>
+
+    <div class="panel">
+      <h2>Inspect</h2>
+      <div class="tabs" id="tabs"></div>
+      <pre id="inspect"></pre>
+    </div>
+  </section>
+</main>
+
+<script type="module">
+// ===================== Tools =====================
+const TOOL_DEFS = {
+  calculator:     ["Evaluate an arithmetic expression, e.g. '(3+4)*2'.", ["expression"]],
+  current_time:   ["Get the current UTC time. Pass an empty string.", ["unused"]],
+  memory_save:    ["Save a short note to your working memory under a key.", ["key", "value"]],
+  memory_recall:  ["Recall a note by key; pass an empty key to list all notes.", ["key"]],
+  storage_write:  ["Store text permanently in your long-term storage.", ["text"]],
+  storage_search: ["Keyword-search an agent's long-term storage (yours, or one shared with you).", ["owner", "query"]],
+  send_message:   ["Send a message to another agent's mailbox.", ["to", "message"]],
+  read_mailbox:   ["Read and clear the messages other agents sent you. Pass an empty string.", ["unused"]],
+  file_write:     ["Write a text file in the shared workspace.", ["path", "content"]],
+  file_read:      ["Read a text file from the shared workspace.", ["path"]],
+};
+const ALL_TOOLS = Object.keys(TOOL_DEFS);
+
+function toolSchema(name) {
+  const [description, params] = TOOL_DEFS[name];
+  return { name, description, strict: true, input_schema: {
+    type: "object", additionalProperties: false, required: params,
+    properties: Object.fromEntries(params.map(p => [p, { type: "string" }])) } };
+}
+
+// Safe arithmetic: recursive-descent parser, no eval().
+function calc(src) {
+  let i = 0; const s = src.replace(/\s+/g, "");
+  const peek = () => s[i];
+  function num() { const m = /^\d*\.?\d+(e[+-]?\d+)?/i.exec(s.slice(i)); if (!m) throw Error(`unexpected '${peek() ?? "end"}'`); i += m[0].length; return parseFloat(m[0]); }
+  function atom() {
+    if (peek() === "(") { i++; const v = expr(); if (s[i++] !== ")") throw Error("missing ')'"); return v; }
+    if (peek() === "-") { i++; return -atom(); } if (peek() === "+") { i++; return atom(); }
+    return num();
+  }
+  function pow() { const b = atom(); if (s.slice(i, i + 2) === "**") { i += 2; const e = pow(); if (Math.abs(e) > 100) throw Error("exponent too large"); return b ** e; } return b; }
+  function term() { let v = pow(); while ("*/%".includes(peek()) && peek() && s.slice(i, i + 2) !== "**") { const op = s[i++]; const r = pow(); v = op === "*" ? v * r : op === "/" ? v / r : v % r; } return v; }
+  function expr() { let v = term(); while (peek() === "+" || peek() === "-") { const op = s[i++]; const r = term(); v = op === "+" ? v + r : v - r; } return v; }
+  const v = expr(); if (i < s.length) throw Error(`unexpected '${s[i]}'`); return v;
+}
+
+// ===================== Managers =====================
+class Kernel {
+  constructor(cfg, ui) {
+    this.cfg = cfg; this.ui = ui;
+    this.memory = {}; this.storage = {}; this.files = {}; this.mailboxes = {};
+    this.grants = {}; this.shares = {}; this.contexts = {}; this.agents = {};
+    this.fileLock = Promise.resolve();
+    this.usage = { input: 0, output: 0 };
+    this.scheduler = new Scheduler(cfg.policy, cfg.cores, ui);
+  }
+  canUse(a, t) { return this.grants[a]?.has(t); }
+  canRead(a, owner) { return a === owner || this.shares[owner]?.has(a); }
+
+  async callTool(agent, name, input) {
+    try {
+      if (!TOOL_DEFS[name]) throw Error(`unknown tool ${name}`);
+      if (!this.canUse(agent, name)) throw Error(`permission denied: ${agent} may not use ${name}`);
+      const want = TOOL_DEFS[name][1];
+      if (typeof input !== "object" || input === null) throw Error("input must be an object");
+      for (const p of want) if (typeof input[p] !== "string") throw Error(`missing or non-string field '${p}'`);
+      return [await this.runTool(agent, name, input), false];
+    } catch (e) { return [`Error: ${e.message}`, true]; }
+  }
+
+  async runTool(a, name, x) {
+    switch (name) {
+      case "calculator": return String(calc(x.expression));
+      case "current_time": return new Date().toISOString().replace("T", " ").slice(0, 19) + " UTC";
+      case "memory_save": (this.memory[a] ??= {})[x.key] = x.value; return `saved '${x.key}'`;
+      case "memory_recall": { const m = this.memory[a] ?? {}; return x.key ? (m[x.key] ?? `no memory named '${x.key}'`) : JSON.stringify(m); }
+      case "storage_write": (this.storage[a] ??= []).push(x.text); return "stored";
+      case "storage_search": {
+        if (!this.canRead(a, x.owner)) throw Error(`${a} may not read ${x.owner}'s storage`);
+        const words = x.query.toLowerCase().split(/\s+/).filter(Boolean);
+        const hits = (this.storage[x.owner] ?? []).map(t => [words.filter(w => t.toLowerCase().includes(w)).length, t])
+          .filter(([n]) => n).sort((p, q) => q[0] - p[0]).slice(0, 5).map(([, t]) => t);
+        return hits.length ? hits.join("\n") : "no matches";
+      }
+      case "send_message":
+        if (!this.agents[x.to]) throw Error(`no agent named '${x.to}'; running: ${Object.keys(this.agents).join(", ")}`);
+        (this.mailboxes[x.to] ??= []).push(`from ${a}: ${x.message}`); return `delivered to ${x.to}`;
+      case "read_mailbox": { const m = this.mailboxes[a] ?? []; delete this.mailboxes[a]; return m.length ? m.join("\n") : "mailbox empty"; }
+      case "file_write": {
+        // exclusive: one writer at a time across all agents
+        const run = this.fileLock.then(async () => { await sleep(this.cfg.backend === "mock" ? 300 : 0); this.files[clean(x.path)] = x.content; });
+        this.fileLock = run.catch(() => {}); await run;
+        return `wrote ${x.content.length} chars to ${clean(x.path)}`;
+      }
+      case "file_read": { const p = clean(x.path); if (!(p in this.files)) throw Error(`no file ${p}`); return this.files[p]; }
+    }
+  }
+
+  async run(specs) {
+    for (const s of specs) { this.agents[s.name] = s; this.grants[s.name] = new Set(s.tools); }
+    this.scheduler.start();
+    const results = await Promise.allSettled(specs.map(s => this.agentLoop(s)));
+    this.scheduler.stop();
+    return results;
+  }
+
+  async agentLoop(spec) {
+    const name = spec.name, ui = this.ui;
+    const system = `You are an agent running inside AIOS, an operating system for LLM agents. Your name is ${name}. ` +
+      `Other agents running now: ${Object.keys(this.agents).filter(n => n !== name).join(", ") || "none"}. ` +
+      `You can reach them with send_message and check yours with read_mailbox. ` +
+      `Use your tools when they help, then give a concise final answer.`;
+    const tools = spec.tools.map(toolSchema);
+    const msgs = [{ role: "user", content: spec.task }];
+    this.contexts[name] = msgs;
+    try {
+      for (let step = 1; step <= 12; step++) {
+        ui.agent(name, { status: "waiting" });
+        const res = await this.scheduler.submit(name, async () => {
+          ui.agent(name, { status: "thinking" });
+          return this.cfg.backend === "claude" ? claudeComplete(this, system, msgs, tools) : mockComplete(this, name, spec, msgs);
+        });
+        this.usage.input += res.usage?.input ?? 0; this.usage.output += res.usage?.output ?? 0;
+        msgs.push({ role: "assistant", content: res.content });
+        if (res.stop_reason === "refusal") return ui.agent(name, { status: "error", answer: "The model declined this request." });
+        if (res.stop_reason === "pause_turn") continue;
+        const calls = res.content.filter(b => b.type === "tool_use");
+        if (!calls.length) {
+          const text = res.content.filter(b => b.type === "text").map(b => b.text).join("\n").trim();
+          return ui.agent(name, { status: "done", answer: text + (res.stop_reason === "max_tokens" ? " [truncated]" : ""), steps: step });
+        }
+        ui.agent(name, { status: "tool" });
+        const results = [];
+        for (const c of calls) {
+          const [out, isErr] = res.stop_reason === "max_tokens"
+            ? ["tool call cut off by max_tokens; try again", true]
+            : await this.callTool(name, c.name, c.input);
+          ui.log(name, `${c.name}(${short(JSON.stringify(c.input))}) → ${short(out)}`, isErr);
+          results.push({ type: "tool_result", tool_use_id: c.id, content: out, ...(isErr ? { is_error: true } : {}) });
+        }
+        msgs.push({ role: "user", content: results });
+      }
+      ui.agent(name, { status: "error", answer: "Stopped after 12 steps." });
+    } catch (e) {
+      ui.agent(name, { status: "error", answer: e.message });
+    }
+  }
+}
+
+// ===================== Scheduler =====================
+class Scheduler {
+  constructor(policy, cores, ui) {
+    this.policy = policy; this.cores = Array.from({ length: cores }, () => null); this.ui = ui;
+    this.fifo = []; this.perAgent = {}; this.rr = []; this.dispatched = 0; this.running = false; this.wake = null;
+  }
+  submit(agent, run) {
+    return new Promise((resolve, reject) => {
+      const sc = { agent, run, resolve, reject };
+      if (this.policy === "fifo") this.fifo.push(sc);
+      else { const q = (this.perAgent[agent] ??= []); if (!q.length && !this.rr.includes(agent)) this.rr.push(agent); q.push(sc); }
+      this.ui.sched(this); this.wake?.();
+    });
+  }
+  queued() { return this.policy === "fifo" ? this.fifo.map(s => s.agent) : this.rr.flatMap(a => this.perAgent[a].map(() => a)); }
+  next() {
+    if (this.policy === "fifo") return this.fifo.shift();
+    while (this.rr.length) {
+      const a = this.rr.shift(), q = this.perAgent[a];
+      if (q?.length) { const sc = q.shift(); if (q.length) this.rr.push(a); return sc; }
+    }
+  }
+  start() { this.running = true; this.cores.forEach((_, i) => this.worker(i)); }
+  stop() { this.running = false; this.wake?.(); }
+  async worker(i) {
+    while (this.running) {
+      const sc = this.next();
+      if (!sc) { await new Promise(r => { const prev = this.wake; this.wake = () => { this.wake = null; prev?.(); r(); }; }); continue; }
+      this.cores[i] = sc.agent; this.dispatched++; this.ui.sched(this);
+      try { sc.resolve(await sc.run()); } catch (e) { sc.reject(e); }
+      this.cores[i] = null; this.ui.sched(this);
+    }
+  }
+}
+
+// ===================== LLM cores =====================
+let sdkClient = null, sdkKey = null;
+async function claudeComplete(k, system, messages, tools) {
+  if (!sdkClient || sdkKey !== k.cfg.apiKey) {
+    const { default: Anthropic } = await import("https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.8.0/+esm");
+    sdkClient = new Anthropic({ apiKey: k.cfg.apiKey, dangerouslyAllowBrowser: true }); sdkKey = k.cfg.apiKey;
+  }
+  const resp = await sdkClient.beta.messages.create({
+    model: k.cfg.model, max_tokens: 16000, system, messages, tools,
+    thinking: { type: "adaptive" }, output_config: { effort: k.cfg.effort },
+    betas: ["server-side-fallback-2026-07-01"], fallbacks: "default",
+  });
+  return { content: resp.content, stop_reason: resp.stop_reason ?? "end_turn",
+    usage: { input: resp.usage.input_tokens, output: resp.usage.output_tokens } };
+}
+
+// Offline mock: reads the task, plans tool calls, does one per step.
+async function mockComplete(k, name, spec, msgs) {
+  await sleep(500 + Math.random() * 500);
+  const t = spec.task, has = x => spec.tools.includes(x), plan = [];
+  const ex = /[\d.()\s]*\d[\d.()\s]*(?:(?:\*\*|[-+*/%])[\d.()\s]+)+/.exec(t);
+  if (ex && has("calculator")) plan.push(["calculator", { expression: ex[0].trim() }]);
+  if (/\btime\b/i.test(t) && has("current_time")) plan.push(["current_time", { unused: "" }]);
+  if (/mailbox|inbox|messages? (from|sent)/i.test(t) && has("read_mailbox")) plan.push(["read_mailbox", { unused: "" }]);
+  if (/remember|memory/i.test(t) && has("memory_save")) plan.push(["memory_save", { key: "note", value: `${name} finished: ${t.slice(0, 60)}` }]);
+  if (/stor(e|age)|long-term/i.test(t) && has("storage_write")) plan.push(["storage_write", { text: `${name} note: ${t.slice(0, 80)}` }]);
+  const file = /([\w-]+\.(txt|md|json|csv))/i.exec(t);
+  if (file && has("file_write")) plan.push(["file_write", { path: file[1], content: `Written by ${name} (mock model).\nTask: ${t}\n` }]);
+  const other = Object.keys(k.agents).find(n => n !== name && new RegExp(`\\b${n}\\b`, "i").test(t));
+  if (other && /send|tell|message|notify/i.test(t) && has("send_message")) plan.push(["send_message", { to: other, message: `Hi ${other}, ${name} here. Done with: ${t.slice(0, 50)}` }]);
+
+  const done = msgs.filter(m => m.role === "user" && Array.isArray(m.content)).flatMap(m => m.content);
+  if (done.length < plan.length) {
+    const [tool, input] = plan[done.length];
+    return { stop_reason: "tool_use", content: [{ type: "tool_use", id: `toolu_mock_${name}_${done.length}`, name: tool, input }] };
+  }
+  const lines = done.map((r, i) => `• ${plan[i][0]}: ${short(r.content, 120)}`);
+  return { stop_reason: "end_turn", content: [{ type: "text", text: lines.length ? `[mock] Finished.\n${lines.join("\n")}` : `[mock] I read the task but had no tool that fits: "${short(t, 80)}"` }] };
+}
+
+// ===================== helpers =====================
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const short = (s, n = 90) => (s = String(s)).length > n ? s.slice(0, n) + "…" : s;
+const clean = p => p.replace(/\\/g, "/").split("/").filter(x => x && x !== "." && x !== "..").join("/");
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// ===================== UI =====================
+const DEMO = [
+  { name: "math", task: "What is (1234 * 5678) + 91011? Remember the answer in memory.", tools: ["calculator", "memory_save"] },
+  { name: "writer", task: "Read your mailbox, then write a short note to poem.txt.", tools: ["read_mailbox", "file_write"] },
+  { name: "researcher", task: "Find the current time, store a note about it in long-term storage, then tell writer the time with a message.", tools: ["current_time", "storage_write", "send_message"] },
+];
+let editors = [], kernel = null, inspectTab = "files";
+
+function renderEditors() {
+  $("agentEditors").innerHTML = editors.map((a, i) => `
+    <div class="agent-edit">
+      <div class="row"><input data-i="${i}" data-f="name" value="${esc(a.name)}" aria-label="Agent name">
+        <button data-del="${i}" style="flex:0" aria-label="Remove agent">✕</button></div>
+      <label>Task</label><textarea data-i="${i}" data-f="task">${esc(a.task)}</textarea>
+      <div class="tools">${ALL_TOOLS.map(t => `<label><input type="checkbox" data-i="${i}" data-t="${t}" ${a.tools.includes(t) ? "checked" : ""}>${t}</label>`).join("")}</div>
+    </div>`).join("") || `<p class="small">No agents yet.</p>`;
+}
+$("agentEditors").addEventListener("input", e => {
+  const i = e.target.dataset.i; if (i === undefined) return;
+  if (e.target.dataset.f) editors[i][e.target.dataset.f] = e.target.value;
+  if (e.target.dataset.t) { const t = e.target.dataset.t, s = new Set(editors[i].tools); e.target.checked ? s.add(t) : s.delete(t); editors[i].tools = ALL_TOOLS.filter(x => s.has(x)); }
+});
+$("agentEditors").addEventListener("click", e => { if (e.target.dataset.del !== undefined) { editors.splice(+e.target.dataset.del, 1); renderEditors(); } });
+$("addAgent").onclick = () => { editors.push({ name: `agent${editors.length + 1}`, task: "", tools: [...ALL_TOOLS] }); renderEditors(); };
+$("loadDemo").onclick = () => { editors = structuredClone(DEMO); renderEditors(); };
+$("backend").onchange = () => { $("claudeOpts").hidden = $("backend").value !== "claude"; };
+
+const cards = {};
+const ui = {
+  sched(s) {
+    $("coresView").innerHTML = s.cores.map((a, i) => `<div class="core ${a ? "busy" : ""}"><b>Core ${i}</b><div class="who">${a ? esc(a) : "idle"}</div></div>`).join("");
+    const q = s.queued();
+    $("queueView").innerHTML = q.length ? `<span class="small">Queue:</span>` + q.map(a => `<span class="chip">${esc(a)}</span>`).join("") : `<span class="small">Queue empty</span>`;
+    $("schedStats").textContent = `${s.policy === "rr" ? "Round robin" : "FIFO"} · ${s.dispatched} model calls dispatched` +
+      (kernel?.cfg.backend === "claude" ? ` · tokens in ${kernel.usage.input}, out ${kernel.usage.output}` : "");
+  },
+  agent(name, upd) { Object.assign(cards[name], upd); drawCard(name); renderInspect(); },
+  log(name, line, isErr) { cards[name].log.push([line, isErr]); drawCard(name); renderInspect(); },
+};
+function drawCard(name) {
+  const c = cards[name], el = $(`card-${CSS.escape(name)}`);
+  el.innerHTML = `<h3><span>${esc(name)}</span><span class="status s-${c.status}">${{ idle: "idle", waiting: "in queue", thinking: "on a core", tool: "using tools", done: "done", error: "error" }[c.status]}</span></h3>
+    <div class="small">${esc(short(c.task, 140))}</div>
+    <ul class="steps">${c.log.map(([l, e]) => `<li style="${e ? "color:var(--err)" : ""}">${esc(l)}</li>`).join("")}</ul>
+    ${c.answer ? `<div class="answer">${esc(c.answer)}</div>` : ""}`;
+}
+const TABS = { files: "Files", storage: "Storage", memory: "Memory", mailboxes: "Mailboxes", contexts: "Context" };
+function renderInspect() {
+  $("tabs").innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" class="${k === inspectTab ? "on" : ""}">${v}</button>`).join("");
+  if (!kernel) { $("inspect").textContent = "Nothing yet."; return; }
+  const data = kernel[inspectTab];
+  $("inspect").textContent = Object.keys(data).length ? JSON.stringify(data, null, 2) : "(empty)";
+}
+$("tabs").onclick = e => { if (e.target.dataset.tab) { inspectTab = e.target.dataset.tab; renderInspect(); } };
+
+$("run").onclick = async () => {
+  $("runErr").textContent = "";
+  const names = editors.map(a => a.name.trim());
+  const cfg = { backend: $("backend").value, apiKey: $("apikey").value.trim(), model: $("model").value.trim(),
+    effort: $("effort").value, policy: $("policy").value, cores: Math.max(1, Math.min(8, +$("cores").value || 1)) };
+  const problem = !editors.length ? "Add at least one agent."
+    : names.some(n => !/^[\w-]+$/.test(n)) ? "Agent names may use only letters, numbers, - and _."
+    : new Set(names).size !== names.length ? "Agent names must be unique."
+    : editors.some(a => !a.task.trim()) ? "Every agent needs a task."
+    : cfg.backend === "claude" && !cfg.apiKey ? "Enter an API key, or switch the model to Mock." : "";
+  if (problem) { $("runErr").textContent = problem; return; }
+
+  const specs = editors.map((a, i) => ({ name: names[i], task: a.task.trim(), tools: [...a.tools] }));
+  kernel = new Kernel(cfg, ui);
+  $("agentsView").innerHTML = specs.map(s => `<div class="card" id="card-${esc(s.name)}"></div>`).join("");
+  for (const s of specs) { cards[s.name] = { task: s.task, status: "idle", log: [], answer: "" }; drawCard(s.name); }
+  ui.sched(kernel.scheduler); renderInspect();
+  $("run").disabled = true;
+  try { await kernel.run(specs); } finally { $("run").disabled = false; ui.sched(kernel.scheduler); renderInspect(); }
+};
+$("reset").onclick = () => { kernel = null; $("agentsView").innerHTML = `<span class="small">Add agents on the left, then press Run.</span>`;
+  $("coresView").innerHTML = ""; $("queueView").innerHTML = `<span class="small">Queue empty</span>`; $("schedStats").textContent = ""; renderInspect(); };
+
+editors = structuredClone(DEMO); renderEditors(); renderInspect();
+</script>
+</body>
+</html>
