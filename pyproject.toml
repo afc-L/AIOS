@@ -1,0 +1,12 @@
+[project]
+name = "mini-aios"
+version = "0.1.0"
+description = "A small LLM agent operating system: scheduler, context, memory, storage, tools, access control."
+requires-python = ">=3.10"
+dependencies = ["anthropic>=2.15"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+aios = "aios.__main__:main"
